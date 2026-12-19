@@ -228,6 +228,13 @@ async function enrichCandidateImages(candidates,initialSources){
     }
     if(bestScore>=2){c.image_url=best.image;c.image_source_url=best.url||''}
   }
+  // إصدار بلا صورة مطابقة: اعرض صورة أقرب إصدار للعطر نفسه مع توضيح صريح، بدل الفراغ
+  const norm=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  for(const c of out){
+    if(c.image_url)continue;
+    const sibling=out.find(x=>x!==c&&x.image_url&&norm(x.brand)===norm(c.brand)&&norm(x.product_name)===norm(c.product_name));
+    if(sibling){c.image_url=sibling.image_url;c.image_source_url=sibling.image_source_url;c.image_note='صورة أقرب إصدار للعطر نفسه'}
+  }
   return out;
 }
 

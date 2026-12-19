@@ -1,4 +1,4 @@
-const CACHE='ruh-yasmin-retired-v22';
+const CACHE='ruh-yasmin-retired-v23';
 
 self.addEventListener('install',event=>{self.skipWaiting();});
 

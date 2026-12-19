@@ -200,6 +200,18 @@ function home(){
  </div>
  <section class="journey concept-journey"><div><b>رحلة لا تنتهي من الإبداع</b><small>اكتشف • امزج • جرّب • واصنع قصتك العطرية</small></div><span>✿</span></section>`
 }
+function perfumeThumbHTML(x){
+ const label=esc([x.brand,x.product_name,x.concentration].filter(Boolean).join(' '));
+ if(x.image_url)return '<span class="perfume-result-thumb" title="اضغط لتكبير صورة الزجاجة" onclick="event.stopPropagation();event.preventDefault();openPerfumeImage(this.querySelector(\'img\').src)"><img src="'+esc(x.image_url)+'" alt="زجاجة '+label+'" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.classList.add(\'is-empty\');this.remove()"></span>';
+ return '<span class="perfume-result-thumb is-empty" aria-hidden="true">🧴</span>';
+}
+function perfumeImageNoteHTML(x){return x.image_note?'<small class="perfume-image-note">'+esc(x.image_note)+'</small>':''}
+function openPerfumeImage(src){
+ document.querySelector('.perfume-image-modal')?.remove();
+ const m=document.createElement('div');m.className='perfume-image-modal';
+ m.innerHTML='<button class="perfume-image-close" aria-label="إغلاق">×</button><img src="'+esc(src)+'" alt="صورة زجاجة العطر">';
+ m.onclick=()=>m.remove();document.body.appendChild(m);
+}
 async function searchPerfumeFromHome(){
  const q=document.getElementById('homePerfumeSearch')?.value?.trim()||'';
  const box=document.getElementById('homePerfumeSearchResults');
@@ -212,7 +224,7 @@ async function searchPerfumeFromHome(){
   homeSearchCandidates=Array.isArray(data.candidates)?data.candidates.slice(0,10):[];
   saveCloneArchive({type:'search',query:q,candidates:structuredClone(homeSearchCandidates)});
   if(!homeSearchCandidates.length){if(box)box.innerHTML='<div class="empty">لم أجد نتائج واضحة. جرّب كتابة العلامة التجارية مع اسم العطر.</div>';return}
-  if(box)box.innerHTML='<div class="home-search-results">'+homeSearchCandidates.map((x,i)=>'<button class="home-search-result" onclick="selectHomePerfumeResult('+i+')"><div><b>'+esc(x.product_name||'عطر')+'</b><span>'+esc(x.brand||'علامة غير محددة')+(x.concentration?' • '+esc(x.concentration):'')+(x.year?' • '+esc(x.year):'')+'</span></div><small>'+esc(x.disambiguation||'اضغط لاختيار هذا الإصدار')+'</small><strong>اختيار ←</strong></button>').join('')+'</div>';
+  if(box)box.innerHTML='<div class="home-search-results">'+homeSearchCandidates.map((x,i)=>'<button class="home-search-result" onclick="selectHomePerfumeResult('+i+')">'+perfumeThumbHTML(x)+'<div><b>'+esc(x.product_name||'عطر')+'</b><span>'+esc(x.brand||'علامة غير محددة')+(x.concentration?' • '+esc(x.concentration):'')+(x.year?' • '+esc(x.year):'')+'</span></div><small>'+esc(x.disambiguation||'اضغط لاختيار هذا الإصدار')+'</small>'+perfumeImageNoteHTML(x)+'<strong>اختيار ←</strong></button>').join('')+'</div>';
  }catch(e){if(box)box.innerHTML='<div class="ai-error">تعذر البحث الآن. تحقق من Backend وGemini ثم حاول مرة أخرى.</div>'}
 }
 async function selectHomePerfumeResult(index){
@@ -253,7 +265,7 @@ async function searchPerfumeFromCreate(){
    if(box)box.innerHTML='<div class="empty">لم أجد نتائج واضحة بهذا الاسم. جرّب كتابة العلامة التجارية مع اسم العطر.</div>';
    return;
   }
-  if(box)box.innerHTML='<div class="create-search-results">'+createSearchCandidates.map((x,i)=>'<button class="create-search-result" onclick="selectCreatePerfumeResult('+i+')"><div><b>'+esc(x.product_name||'عطر')+'</b><span>'+esc(x.brand||'علامة غير محددة')+(x.concentration?' • '+esc(x.concentration):'')+(x.year?' • '+esc(x.year):'')+'</span></div><small>'+esc(x.disambiguation||'اضغط لاختيار هذا الإصدار')+'</small><strong>اختيار ←</strong></button>').join('')+'</div>';
+  if(box)box.innerHTML='<div class="create-search-results">'+createSearchCandidates.map((x,i)=>'<button class="create-search-result" onclick="selectCreatePerfumeResult('+i+')">'+perfumeThumbHTML(x)+'<div><b>'+esc(x.product_name||'عطر')+'</b><span>'+esc(x.brand||'علامة غير محددة')+(x.concentration?' • '+esc(x.concentration):'')+(x.year?' • '+esc(x.year):'')+'</span></div><small>'+esc(x.disambiguation||'اضغط لاختيار هذا الإصدار')+'</small>'+perfumeImageNoteHTML(x)+'<strong>اختيار ←</strong></button>').join('')+'</div>';
  }catch(e){
   if(box)box.innerHTML='<div class="ai-error">تعذر البحث الآن. تحقق من اتصال Backend ثم حاول مرة أخرى.</div>';
  }
@@ -642,7 +654,7 @@ function showCloneCandidates(items,query,archive=true){
  if(archive)saveCloneArchive({type:'search',query:String(query||''),candidates:structuredClone(cloneCandidates)});
  const box=document.getElementById('cloneResult');if(!box)return;
  let html='<div class="clone-candidate-wrap"><div class="clone-title"><span>نتائج البحث</span><h3>اختر العطر المقصود</h3><p>وجدت عدة نتائج قريبة من «'+esc(query)+'». اختر المنتج الصحيح قبل بناء التركيبة.</p></div><div class="clone-candidate-list">';
- html+=cloneCandidates.map((x,i)=>'<button class="clone-candidate" onclick="selectCloneCandidate('+i+')">'+(x.image_url?'<img class="clone-candidate-thumb" src="'+esc(x.image_url)+'" alt="">':'')+'<div><b>'+esc(x.product_name||'عطر')+'</b><span>'+esc(x.brand||'علامة غير محددة')+(x.concentration?' • '+esc(x.concentration):'')+(x.year?' • '+esc(x.year):'')+'</span></div><small>'+esc(x.disambiguation||x.description||'اضغط لاختيار هذا العطر')+'</small><strong>اختيار ←</strong></button>').join('');
+ html+=cloneCandidates.map((x,i)=>'<button class="clone-candidate" onclick="selectCloneCandidate('+i+')">'+perfumeThumbHTML(x)+'<div><b>'+esc(x.product_name||'عطر')+'</b><span>'+esc(x.brand||'علامة غير محددة')+(x.concentration?' • '+esc(x.concentration):'')+(x.year?' • '+esc(x.year):'')+'</span></div><small>'+esc(x.disambiguation||x.description||'اضغط لاختيار هذا العطر')+'</small>'+perfumeImageNoteHTML(x)+'<strong>اختيار ←</strong></button>').join('');
  html+='</div></div>';box.innerHTML=html;
 }
 async function selectCloneCandidate(index){
