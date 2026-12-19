@@ -111,12 +111,12 @@ function concentrationTokens(c){
 function candidateKey(c){
   return [normText(c.brand),normText(c.product_name),normText(c.concentration),String(c.year||'')].join('|');
 }
-function scoreImageResult(candidate,pageUrl){
+function scoreImageResult(candidate,pageUrl,title=''){
   let host='',path='';
   try{const u=new URL(pageUrl);host=u.hostname;path=normText(decodeURIComponent(u.pathname));}catch{return -999}
   if(BLOCKED_IMAGE_HOSTS.test(host))return -999;
   const brand=normText(candidate.brand),name=normText(candidate.product_name);
-  const hay=' '+path+' ';
+  const hay=' '+path+' '+normText(title)+' ';
   let score=0;
   // اسم المنتج كاملًا في رابط الصفحة هو أقوى إشارة
   if(name&&hay.includes(' '+name+' '))score+=30;
@@ -136,6 +136,11 @@ function scoreImageResult(candidate,pageUrl){
   if(/eau de toilette| edt /.test(hay)&&!/toilette|edt/.test(wanted))score-=14;
   if(/eau de parfum| edp /.test(hay)&&!/parfum|edp/.test(wanted))score-=14;
   if(candidate.year&&hay.includes(' '+candidate.year+' '))score+=6;
+  // منتجات ليست زجاجة العطر نفسه
+  if(/hair mist|body (mist|lotion|cream)|shower|soap|candle|diffuser|deodorant|after ?shave|sample|decant|travel spray|miniature/.test(hay))score-=40;
+  // التركيز المحدد يجب أن يظهر صراحة حتى لا تختلط الإصدارات المتشابهة
+  const conc=concentrationTokens(candidate.concentration);
+  if(conc.length&&!conc.some(t=>hay.includes(' '+t+' ')))score-=26;
   if(/\/(products?|perfume|fragrance|shop)\//.test(pageUrl))score+=6;
   if(/fragrantica\.com|parfumo\.|basenotes\.net/.test(host))score+=5;
   return score;
@@ -170,7 +175,7 @@ async function shopifySuggestImages(candidate){
       if(!r.ok)return;
       const d=await r.json().catch(()=>null);
       for(const p of d?.resources?.results?.products||[]){
-        if(p?.image)out.push({page:'https://'+host+(p.url||'/products/'+p.handle),image:String(p.image)});
+        if(p?.image)out.push({page:'https://'+host+(p.url||'/products/'+p.handle),image:String(p.image),title:String(p.title||'')});
       }
     }catch{}
   }));
@@ -185,7 +190,7 @@ async function findCandidateImages(candidate){
   try{results=await braveImageResults(q)}catch{}
   if(results.length<3){try{results=results.concat(await shopifySuggestImages(candidate))}catch{}}
   const scored=results
-    .map(x=>({...x,score:scoreImageResult(candidate,x.page)}))
+    .map(x=>({...x,score:scoreImageResult(candidate,x.page,x.title||'')}))
     .filter(x=>x.score>=24)
     .sort((a,b)=>b.score-a.score);
   const list=[];const seen=new Set();
