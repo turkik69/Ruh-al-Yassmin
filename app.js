@@ -88,6 +88,10 @@ if(!Array.isArray(db.cloneArchive))db.cloneArchive=[];
 if(!Array.isArray(db.shoppingList))db.shoppingList=[];
 if(db.draft&&db.draft.aiPerformance===undefined)db.draft.aiPerformance=null;
 if(!db.backend)db.backend={enabled:true,url:'https://ruh-al-yassmin.vercel.app',lastStatus:'unknown'};
+// تصحيح تلقائي لأي عنوان خادم محفوظ بصيغة خاطئة حتى يتصل دون تدخل
+db.backend.url=String(db.backend.url||'').trim().replace(/\/$/,'')
+ .replace(/^https?:\/\/ruh-al-yasmin\.vercel\.app/i,'https://ruh-al-yassmin.vercel.app')
+ .replace(/^ruh-al-yassmin\.vercel\.app$/i,'https://ruh-al-yassmin.vercel.app');
 if(!db.backend.url)db.backend.url='https://ruh-al-yassmin.vercel.app';
 const ROUTES=['home','create','lab','materials','formulas','knowledge','pyramid','favorites','profile','settings','backend','supplies','clone','assistant','readiness'];
 let route=ROUTES.includes(sessionStorage.getItem('ruhYasminRoute'))?sessionStorage.getItem('ruhYasminRoute'):'home';
@@ -481,15 +485,17 @@ async function testBackend(){
 async function testGeminiBackend(){
  const box=document.getElementById('backendTestResult');if(box)box.innerHTML='<div class="ai-thinking">جاري اختبار اتصال Gemini فعليًا...</div>';
  try{
-  const r=await fetch(apiUrl('/api/diagnostics'),{cache:'no-store'});
+  const r=await fetch(apiUrl('/api/health'),{cache:'no-store'});
+  if(!r.ok)throw new Error('offline');
   const data=await r.json();
+  data.ok=!!data.aiConfigured;
   db.backend.lastStatus='online';save();
   const statusTitle=document.querySelector('.backend-status-row h3');
   const statusDot=document.querySelector('.backend-dot');
   if(statusTitle)statusTitle.textContent='متصل';
   if(statusDot){statusDot.classList.remove('offline','unknown');statusDot.classList.add('online')}
   if(data.ok){
-    if(box)box.innerHTML=`<div class="backend-ok">✓ الخادم وGemini يعملان بنجاح • ${esc(data.model||'')}</div>`;
+    if(box)box.innerHTML=`<div class="backend-ok">✓ الخادم يعمل وGemini مهيأ • ${esc(data.provider||'gemini')}</div>`;
     return;
   }
   const code=String(data.code||'UNKNOWN');

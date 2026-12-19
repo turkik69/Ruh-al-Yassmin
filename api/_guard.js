@@ -4,6 +4,10 @@
 // العداد في ذاكرة نسخة الخادم؛ تقييد الأصل هو خط الدفاع الأساسي ضد الاستهلاك الخارجي.
 const ALLOWED_ORIGINS = new Set([
   'https://ruh-al-yassmin.vercel.app',
+  // نطاقات تركي نفسه التي يُفتح منها التطبيق (GitHub Pages بنطاقه الخاص)
+  'https://byyassmin.com',
+  'https://www.byyassmin.com',
+  'https://turkik69.github.io',
   'capacitor://localhost'
 ]);
 export const DAILY_LIMIT = 100;
