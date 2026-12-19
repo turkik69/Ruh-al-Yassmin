@@ -1,8 +1,11 @@
 // حماية واجهات الذكاء الاصطناعي في «روح الياسمين» (استخدام شخصي).
-// - الأصل المسموح: نطاق التطبيق المنشور فقط.
+// - الأصل المسموح: نطاق التطبيق المنشور وأصل تطبيق Capacitor الأصلي فقط.
 // - حد سخي: 100 طلب ناجح يوميًا لكل جهاز (بتوقيت مسقط)، حتى لا تتأثر التجارب الشخصية.
 // العداد في ذاكرة نسخة الخادم؛ تقييد الأصل هو خط الدفاع الأساسي ضد الاستهلاك الخارجي.
-const ALLOWED_ORIGIN = 'https://ruh-al-yassmin.vercel.app';
+const ALLOWED_ORIGINS = new Set([
+  'https://ruh-al-yassmin.vercel.app',
+  'capacitor://localhost'
+]);
 export const DAILY_LIMIT = 100;
 
 function muscatDay() {
@@ -25,15 +28,15 @@ export function guardOrigin(req, res, methods = 'POST,OPTIONS') {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   res.setHeader('Access-Control-Allow-Methods', methods);
   res.setHeader('Cache-Control', 'no-store');
-  if (origin === ALLOWED_ORIGIN) {
-    res.setHeader('Access-Control-Allow-Origin', ALLOWED_ORIGIN);
+  if (ALLOWED_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
   }
   if (req.method === 'OPTIONS') {
-    if (origin === ALLOWED_ORIGIN) { res.status(204).end(); }
+    if (ALLOWED_ORIGINS.has(origin)) { res.status(204).end(); }
     else { res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED', message: 'هذا الطلب من خارج تطبيق روح الياسمين.' }); }
     return false;
   }
-  if (origin !== ALLOWED_ORIGIN) {
+  if (!ALLOWED_ORIGINS.has(origin)) {
     res.status(403).json({ error: 'ORIGIN_NOT_ALLOWED', message: 'هذا الطلب من خارج تطبيق روح الياسمين.' });
     return false;
   }

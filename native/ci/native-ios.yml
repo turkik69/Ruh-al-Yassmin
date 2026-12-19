@@ -1,0 +1,119 @@
+name: iOS native build
+# قالب جاهز: يُنسخ إلى .github/workflows/native-ios.yml من واجهة GitHub
+# (صلاحية workflows غير متاحة لموصّل Muse). انظر native/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      signed:
+        description: "Signed TestFlight build (needs Apple secrets)"
+        type: boolean
+        default: false
+  push:
+    paths: ["index.html", "app.js", "styles.css", "perfume-images.css", "perfume-images.js", "icon.svg", "native/ci/native-ios.yml"]
+jobs:
+  build-unsigned:
+    if: ${{ !inputs.signed }}
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Assemble web assets and Capacitor iOS project
+        run: |
+          mkdir -p www native-build
+          cp index.html app.js styles.css perfume-images.css perfume-images.js manifest.webmanifest icon.svg hero-art.svg hero-ui.jpg pyramid-bottle.jpg www/
+          cd native-build
+          npm init -y >/dev/null
+          npm install @capacitor/core@^8 @capacitor/cli@^8 @capacitor/ios@^8 sharp
+          npx cap init "روح الياسمين" com.turkik69.ruhalyassmin --web-dir=../www
+          npx cap add ios
+          npx cap sync ios
+      - name: Generate iOS icons from current icon.svg (identity unchanged)
+        run: |
+          cd native-build
+          node -e "const sharp=require('sharp');const fs=require('fs');const svg=fs.readFileSync('../icon.svg');const dir='ios/App/App/Assets.xcassets/AppIcon.appiconset';(async()=>{for(const s of [1024,180,167,152,120,87,80,76,60,58,40,29,20]){await sharp(svg).resize(s,s).flatten({background:'#071329'}).png().toFile(dir+'/icon-'+s+'.png');}fs.copyFileSync(dir+'/icon-1024.png',dir+'/AppIcon-512@2x.png');})();"
+      - name: Arabic permission descriptions
+        run: |
+          PLIST=native-build/ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string روح الياسمين يستخدم صورك للتعرف على العطور من الصورة" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSPhotoLibraryUsageDescription روح الياسمين يستخدم صورك للتعرف على العطور من الصورة" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string روح الياسمين يستخدم الكاميرا لتصوير العطور والتعرف عليها" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription روح الياسمين يستخدم الكاميرا لتصوير العطور والتعرف عليها" "$PLIST"
+      - name: Build unsigned simulator app
+        run: |
+          cd native-build/ios/App
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphonesimulator -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tee build.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ruh-al-yassmin-ios-simulator-app
+          path: native-build/ios/App/build/Build/Products/Release-iphonesimulator/App.app
+  build-signed:
+    if: ${{ inputs.signed }}
+    runs-on: macos-26
+    env:
+      APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fail clearly until Apple secrets exist
+        run: |
+          missing=""
+          [ -z "$APPLE_CERTIFICATE_P12_BASE64" ] && missing="$missing APPLE_CERTIFICATE_P12_BASE64"
+          [ -z "$APPLE_CERTIFICATE_PASSWORD" ] && missing="$missing APPLE_CERTIFICATE_PASSWORD"
+          [ -z "$APPLE_PROVISIONING_PROFILE_BASE64" ] && missing="$missing APPLE_PROVISIONING_PROFILE_BASE64"
+          [ -z "$APPLE_TEAM_ID" ] && missing="$missing APPLE_TEAM_ID"
+          if [ -n "$missing" ]; then
+            echo "Signed TestFlight build needs GitHub Secrets:$missing"
+            echo "See native/README.md. Failing clearly until secrets exist."
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Assemble web assets and Capacitor iOS project
+        run: |
+          mkdir -p www native-build
+          cp index.html app.js styles.css perfume-images.css perfume-images.js manifest.webmanifest icon.svg hero-art.svg hero-ui.jpg pyramid-bottle.jpg www/
+          cd native-build
+          npm init -y >/dev/null
+          npm install @capacitor/core@^8 @capacitor/cli@^8 @capacitor/ios@^8 sharp
+          npx cap init "روح الياسمين" com.turkik69.ruhalyassmin --web-dir=../www
+          npx cap add ios
+          npx cap sync ios
+          node -e "const sharp=require('sharp');const fs=require('fs');const svg=fs.readFileSync('../icon.svg');const dir='ios/App/App/Assets.xcassets/AppIcon.appiconset';(async()=>{await sharp(svg).resize(1024,1024).flatten({background:'#071329'}).png().toFile(dir+'/AppIcon-512@2x.png');})();"
+          PLIST=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string روح الياسمين يستخدم صورك للتعرف على العطور من الصورة" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSPhotoLibraryUsageDescription روح الياسمين يستخدم صورك للتعرف على العطور من الصورة" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string روح الياسمين يستخدم الكاميرا لتصوير العطور والتعرف عليها" "$PLIST" || /usr/libexec/PlistBuddy -c "Set :NSCameraUsageDescription روح الياسمين يستخدم الكاميرا لتصوير العطور والتعرف عليها" "$PLIST"
+      - name: Install certificate and provisioning profile
+        run: |
+          echo "$APPLE_CERTIFICATE_P12_BASE64" | base64 --decode > /tmp/cert.p12
+          echo "$APPLE_PROVISIONING_PROFILE_BASE64" | base64 --decode > /tmp/profile.mobileprovision
+          security create-keychain -p actions build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p actions build.keychain
+          security import /tmp/cert.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k actions build.keychain
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' /dev/stdin <<< "$(security cms -D -i /tmp/profile.mobileprovision)")
+          cp /tmp/profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/$UUID.mobileprovision
+          echo "PROFILE_UUID=$UUID" >> "$GITHUB_ENV"
+      - name: Archive and export signed IPA
+        run: |
+          cd native-build/ios/App
+          cat > /tmp/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>provisioningProfiles</key><dict>
+              <key>com.turkik69.ruhalyassmin</key><string>$PROFILE_UUID</string>
+            </dict>
+          </dict></plist>
+          PLIST
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -archivePath build/App.xcarchive DEVELOPMENT_TEAM=$APPLE_TEAM_ID CODE_SIGN_STYLE=Manual PROVISIONING_PROFILE_SPECIFIER=$PROFILE_UUID archive | tee archive.log
+          xcodebuild -exportArchive -archivePath build/App.xcarchive -exportPath build/export -exportOptionsPlist /tmp/ExportOptions.plist | tee export.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ruh-al-yassmin-signed-ipa
+          path: native-build/ios/App/build/export/*.ipa
