@@ -87,37 +87,142 @@ async function callGeminiRobust(parts,{search=true,maxOutputTokens=1200,temperat
   }
   return {r,raw};
 }
-async function exactCandidateImage(candidate){
-  try{
-    const q=[candidate.brand,candidate.product_name,candidate.concentration,candidate.year].filter(Boolean).join(' ');
-    const prompt='Find the exact perfume product page or a reputable perfume database page for: '+q+'. Focus on the exact edition and bottle. Reply with one short sentence only.';
-    const {r,raw}=await callGeminiRobust([{text:prompt}],{search:true,maxOutputTokens:80,temperature:0});
-    if(!r.ok)return '';
-    return await findReferenceImage(geminiSources(raw));
-  }catch{return ''}
+
+// --- صور زجاجات حقيقية من صفحات منتجات عامة ---
+// المصدر: بحث صور Brave يربط كل صورة بصفحة منتجها، ونقيّم تطابق رابط الصفحة
+// مع العلامة والاسم والتركيز والسنة قبل اعتماد الصورة. لا صور مولّدة.
+const imageCache=globalThis.__ruhPerfumeImages||(globalThis.__ruhPerfumeImages=new Map());
+const IMAGE_CACHE_MS=7*24*60*60*1000;
+const BLOCKED_IMAGE_HOSTS=/(^|\.)(ebay\.|amazon\.|pinterest\.|facebook\.|instagram\.|tiktok\.|youtube\.|reddit\.|aliexpress\.|dhgate\.|wish\.)/i;
+function normText(s){
+  return String(s||'').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'')
+    .replace(/parfums?\s+de\s+/g,' ').replace(/[^a-z0-9]+/g,' ').trim();
+}
+function concentrationTokens(c){
+  const t=normText(c);
+  if(/toilette|\bedt\b/.test(t))return ['eau de toilette','edt'];
+  if(/parfum|\bedp\b/.test(t)&&!/extrait/.test(t))return ['eau de parfum','edp'];
+  if(/extrait/.test(t))return ['extrait de parfum','extrait'];
+  if(/cologne|\bedc\b/.test(t))return ['eau de cologne','cologne','edc'];
+  if(/elixir/.test(t))return ['elixir'];
+  if(/intense/.test(t))return ['intense'];
+  return t?[t]:[];
+}
+function candidateKey(c){
+  return [normText(c.brand),normText(c.product_name),normText(c.concentration),String(c.year||'')].join('|');
+}
+function scoreImageResult(candidate,pageUrl){
+  let host='',path='';
+  try{const u=new URL(pageUrl);host=u.hostname;path=normText(decodeURIComponent(u.pathname));}catch{return -999}
+  if(BLOCKED_IMAGE_HOSTS.test(host))return -999;
+  const brand=normText(candidate.brand),name=normText(candidate.product_name);
+  const hay=' '+path+' ';
+  let score=0;
+  // اسم المنتج كاملًا في رابط الصفحة هو أقوى إشارة
+  if(name&&hay.includes(' '+name+' '))score+=30;
+  else{
+    const words=name.split(' ').filter(w=>w.length>2);
+    const hit=words.filter(w=>hay.includes(' '+w+' ')).length;
+    if(words.length&&hit===words.length)score+=22;else score+=hit*4;
+    if(words.length&&hit<Math.ceil(words.length/2))return -999;
+  }
+  const brandWords=brand.split(' ').filter(w=>w.length>2&&!['parfum','parfums','createur','perfume','fragrances'].includes(w));
+  if(brandWords.some(w=>hay.includes(' '+w+' ')||host.includes(w)))score+=10;
+  for(const t of concentrationTokens(candidate.concentration)){
+    if(hay.includes(' '+t+' ')){score+=12;break}
+  }
+  // تركيز مخالف صريح في الرابط يضعف النتيجة حتى لا تختلط الإصدارات
+  const wanted=concentrationTokens(candidate.concentration).join(' ');
+  if(/eau de toilette| edt /.test(hay)&&!/toilette|edt/.test(wanted))score-=14;
+  if(/eau de parfum| edp /.test(hay)&&!/parfum|edp/.test(wanted))score-=14;
+  if(candidate.year&&hay.includes(' '+candidate.year+' '))score+=6;
+  if(/\/(products?|perfume|fragrance|shop)\//.test(pageUrl))score+=6;
+  if(/fragrantica\.com|parfumo\.|basenotes\.net/.test(host))score+=5;
+  return score;
+}
+async function fetchWithTimeout(url,opts={},ms=7000){
+  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),ms);
+  try{return await fetch(url,{...opts,signal:ctl.signal})}finally{clearTimeout(t)}
+}
+async function braveImageResults(query){
+  const url='https://search.brave.com/images?q='+encodeURIComponent(query);
+  const r=await fetchWithTimeout(url,{headers:{'User-Agent':'Mozilla/5.0','Accept-Language':'en-US'}},9000);
+  if(!r.ok)return [];
+  const html=await r.text();
+  const pairs=[];const seen=new Set();
+  const re=/url:"(https?:\/\/[^"]+)",is_source_local[\s\S]{0,900}?original:"(https?:\/\/[^"]+)"/g;
+  let m;
+  while((m=re.exec(html))&&pairs.length<40){
+    const page=m[1].replace(/\\u002F/g,'/'),image=m[2].replace(/\\u002F/g,'/').replace(/&amp;/g,'&');
+    if(seen.has(image))continue;seen.add(image);
+    pairs.push({page,image});
+  }
+  return pairs;
+}
+async function shopifySuggestImages(candidate){
+  const stores=['www.beautyhabit.com','fragrancelord.com','www.fridaycharm.com','saharaperfumes.com','www.scentsamples.com','bluesalon.com'];
+  const q=[candidate.brand,candidate.product_name,candidate.concentration].filter(Boolean).join(' ');
+  const out=[];
+  await Promise.all(stores.map(async host=>{
+    try{
+      const u='https://'+host+'/search/suggest.json?q='+encodeURIComponent(q)+'&resources[type]=product&resources[limit]=4';
+      const r=await fetchWithTimeout(u,{headers:{'User-Agent':'Mozilla/5.0'}},6000);
+      if(!r.ok)return;
+      const d=await r.json().catch(()=>null);
+      for(const p of d?.resources?.results?.products||[]){
+        if(p?.image)out.push({page:'https://'+host+(p.url||'/products/'+p.handle),image:String(p.image)});
+      }
+    }catch{}
+  }));
+  return out;
+}
+async function findCandidateImages(candidate){
+  const key=candidateKey(candidate);
+  const hit=imageCache.get(key);
+  if(hit&&Date.now()-hit.ts<IMAGE_CACHE_MS)return hit.list;
+  const q=[candidate.brand,candidate.product_name,candidate.concentration,candidate.year,'perfume bottle'].filter(Boolean).join(' ');
+  let results=[];
+  try{results=await braveImageResults(q)}catch{}
+  if(results.length<3){try{results=results.concat(await shopifySuggestImages(candidate))}catch{}}
+  const scored=results
+    .map(x=>({...x,score:scoreImageResult(candidate,x.page)}))
+    .filter(x=>x.score>=24)
+    .sort((a,b)=>b.score-a.score);
+  const list=[];const seen=new Set();
+  for(const x of scored){
+    const base=x.image.split('?')[0];
+    if(seen.has(base))continue;seen.add(base);
+    list.push({image:x.image,source:x.page,score:x.score});
+    if(list.length>=6)break;
+  }
+  imageCache.set(key,{ts:Date.now(),list});
+  if(imageCache.size>300){const first=imageCache.keys().next().value;imageCache.delete(first)}
+  return list;
 }
 async function enrichCandidateImages(candidates,initialSources){
-  const sourceMetas=(await Promise.all((initialSources||[]).slice(0,8).map(x=>fetchPageMeta(x?.url)))).filter(Boolean);
-  const out=candidates.map(x=>({...x,image_url:''}));
+  const out=candidates.map(x=>({...x,image_url:'',image_source_url:''}));
+  const lists=await Promise.all(out.map(c=>findCandidateImages(c).catch(()=>[])));
+  // أولًا: أفضل صورة لكل نتيجة، مع تجنب تكرار نفس الصورة بين إصدارات متشابهة
+  const used=new Set();
+  const order=out.map((_,i)=>i).sort((a,b)=>(lists[b][0]?.score||0)-(lists[a][0]?.score||0));
+  for(const i of order){
+    const pick=(lists[i]||[]).find(x=>!used.has(x.image.split('?')[0]))||(lists[i]||[])[0];
+    if(pick){out[i].image_url=pick.image;out[i].image_source_url=pick.source;used.add(pick.image.split('?')[0])}
+  }
+  // بديل: صور مصادر Gemini إن وجدت ولم نجد صورة منتج
+  const sourceMetas=(await Promise.all((initialSources||[]).slice(0,6).map(x=>fetchPageMeta(x?.url)))).filter(Boolean);
   for(const c of out){
+    if(c.image_url)continue;
     let best=null,bestScore=0;
     for(const m of sourceMetas){
       const score=candidateScore(c,m);
       if(m?.image&&score>bestScore){best=m;bestScore=score}
     }
-    if(bestScore>=2)c.image_url=best.image;
+    if(bestScore>=2){c.image_url=best.image;c.image_source_url=best.url||''}
   }
-  let next=0;
-  async function worker(){
-    while(next<out.length){
-      const i=next++;
-      if(out[i].image_url)continue;
-      out[i].image_url=await exactCandidateImage(out[i]);
-    }
-  }
-  await Promise.all([worker(),worker()]);
   return out;
 }
+
 export default async function handler(req,res){
   if(!guardOrigin(req,res)) return;
   if(req.method!=='POST') return res.status(405).json({error:'METHOD_NOT_ALLOWED'});

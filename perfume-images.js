@@ -10,8 +10,15 @@
   function imageMarkup(item,cls='perfume-result-thumb'){
     const src=proxyImage(item?.image_url||'');
     if(!src)return '<span class="perfume-image-fallback" aria-hidden="true">🧴</span>';
-    return '<span class="perfume-image-shell"><img class="'+cls+'" src="'+esc(src)+'" alt="'+esc([item?.brand,item?.product_name].filter(Boolean).join(' ')||'صورة العطر')+'" loading="lazy" onerror="this.style.display=\'none\';this.parentElement.classList.add(\'is-fallback\')"><i>🧴</i></span>';
+    const label=esc([item?.brand,item?.product_name,item?.concentration,item?.year].filter(Boolean).join(' ')||'صورة العطر');
+    return '<span class="perfume-image-shell" role="button" tabindex="0" title="اضغط لتكبير صورة الزجاجة" aria-label="تكبير صورة '+label+'" onclick="event.stopPropagation();window.RUH_YASMIN_ENLARGE(this)" onkeydown="if(event.key===\'Enter\'){event.stopPropagation();window.RUH_YASMIN_ENLARGE(this)}"><img class="'+cls+'" src="'+esc(src)+'" alt="'+label+'" loading="lazy" onerror="this.style.display=\'none\';this.parentElement.classList.add(\'is-fallback\')"><i>🧴</i><em aria-hidden="true">⤢</em></span>';
   }
+  window.RUH_YASMIN_ENLARGE=function(el){
+    const img=el?.querySelector('img');if(!img||!img.src)return;
+    const label=img.alt||'صورة العطر';
+    modalContent.innerHTML='<h3>'+esc(label)+'</h3><div class="perfume-enlarged"><img src="'+esc(img.src)+'" alt="'+esc(label)+'"></div><p class="perfume-enlarged-note">صورة زجاجة المنتج من صفحة بيع عامة، للتأكد من الإصدار قبل الاختيار.</p><button class="ghost wide-btn" onclick="modal.close()">إغلاق</button>';
+    modal.showModal();
+  };
   function savedThumb(src,alt='العطر'){
     if(!src)return '';
     return '<span class="saved-perfume-thumb"><img src="'+esc(src)+'" alt="'+esc(alt)+'"></span>';
