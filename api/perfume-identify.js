@@ -137,7 +137,10 @@ function scoreImageResult(candidate,pageUrl,title=''){
   if(/eau de parfum| edp /.test(hay)&&!/parfum|edp/.test(wanted))score-=14;
   if(candidate.year&&hay.includes(' '+candidate.year+' '))score+=6;
   // منتجات ليست زجاجة العطر نفسه
-  if(/hair mist|body (mist|lotion|cream)|shower|soap|candle|diffuser|deodorant|after ?shave|sample|decant|travel spray|miniature/.test(hay))score-=40;
+  const wantedConc=normText(candidate.concentration);
+  if(/hair mist|body (mist|lotion|cream|spray)|shower|soap|candle|diffuser|deodorant|after ?shave|sample|decant|travel spray|miniature/.test(hay)
+     &&!/hair mist|body|shower|soap|candle|diffuser|deodorant|after ?shave/.test(wantedConc))score-=40;
+  if(wantedConc==='parfum'&&/eau de parfum| edp /.test(hay))score-=30;
   // التركيز المحدد يجب أن يظهر صراحة حتى لا تختلط الإصدارات المتشابهة
   const conc=concentrationTokens(candidate.concentration);
   if(conc.length&&!conc.some(t=>hay.includes(' '+t+' ')))score-=26;
@@ -165,7 +168,7 @@ async function braveImageResults(query){
   return pairs;
 }
 async function shopifySuggestImages(candidate){
-  const stores=['www.beautyhabit.com','fragrancelord.com','www.fridaycharm.com','saharaperfumes.com','www.scentsamples.com','bluesalon.com'];
+  const stores=['www.beautyhabit.com','fragrancelord.com','www.fridaycharm.com','saharaperfumes.com','www.scentsamples.com','bluesalon.com','perfumology.com','zgoperfumery.com','twistedlily.com','pnicolai.com'];
   const q=[candidate.brand,candidate.product_name,candidate.concentration].filter(Boolean).join(' ');
   const out=[];
   await Promise.all(stores.map(async host=>{
