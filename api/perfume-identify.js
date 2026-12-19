@@ -1,3 +1,4 @@
+import {guardOrigin,reserveQuota} from './_guard.js';
 const GEMINI_MODEL=process.env.GEMINI_MODEL||'gemini-3.5-flash-lite';
 function geminiUrl(){
   return 'https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(GEMINI_MODEL)+':generateContent';
@@ -30,8 +31,8 @@ function decodeHtml(s=''){
 }
 function metaValue(html,key){
   const escaped=key.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-  const a=new RegExp('<meta[^>]+(?:property|name)=["\\']'+escaped+'["\\'][^>]+content=["\\']([^"\\']+)["\\'][^>]*>','i');
-  const b=new RegExp('<meta[^>]+content=["\\']([^"\\']+)["\\'][^>]+(?:property|name)=["\\']'+escaped+'["\\'][^>]*>','i');
+  const a=new RegExp("<meta[^>]+(?:property|name)=[\"\']"+escaped+"[\"\'][^>]+content=[\"\']([^\"\']+)[\"\'][^>]*>","i");
+  const b=new RegExp("<meta[^>]+content=[\"\']([^\"\']+)[\"\'][^>]+(?:property|name)=[\"\']"+escaped+"[\"\'][^>]*>","i");
   return decodeHtml((html.match(a)||html.match(b)||[])[1]||'');
 }
 async function fetchPageMeta(url){
@@ -118,17 +119,14 @@ async function enrichCandidateImages(candidates,initialSources){
   return out;
 }
 export default async function handler(req,res){
-  res.setHeader('Access-Control-Allow-Origin','*');
-  res.setHeader('Access-Control-Allow-Headers','Content-Type');
-  res.setHeader('Access-Control-Allow-Methods','POST,OPTIONS');
-  res.setHeader('Cache-Control','no-store');
-  if(req.method==='OPTIONS') return res.status(204).end();
+  if(!guardOrigin(req,res)) return;
   if(req.method!=='POST') return res.status(405).json({error:'METHOD_NOT_ALLOWED'});
   if(!process.env.GEMINI_API_KEY) return res.status(503).json({error:'AI_NOT_CONFIGURED',provider:'gemini'});
 
+  const quota=reserveQuota(req,res); if(!quota) return;
   const image=req.body?.image||null;
   const name=String(req.body?.name||'').slice(0,300);
-  if(!image&&!name) return res.status(400).json({error:'IMAGE_OR_NAME_REQUIRED'});
+  if(!image&&!name){quota.refund();return res.status(400).json({error:'IMAGE_OR_NAME_REQUIRED'});}
 
   const materials=['bergamot','lemon','lavender','rose','jasmine','cardamom','saffron','cedar','sandal','oud','amber','vanilla','musk','leather','neroli','patchouli','vetiver','blackpepper','clove','cinnamon','cypriol','guaiac','frankincense'];
   const mode=String(req.body?.mode||'identify');
@@ -137,7 +135,7 @@ export default async function handler(req,res){
   if(mode==='search'&&name&&!image){
     const prompt='أنت باحث متخصص في العطور. ابحث على الويب عن المنتجات والإصدارات المحتملة التي تطابق الاسم: "'+name+'". ميّز الإصدارات التي تتشابه أسماؤها حسب العلامة والتركيز والسنة. أعد JSON فقط بالشكل {"mode":"candidates","query":"'+name+'","candidates":[{"brand":"","product_name":"","concentration":"","year":"","disambiguation":""}]}. أعط حتى 8 نتائج حقيقية مختلفة ولا تكرر نفس المنتج.';
     const {r,raw}=await callGeminiRobust([{text:prompt}],{search:true,maxOutputTokens:1400,temperature:.15});
-    if(!r.ok)return res.status(r.status).json({error:'GEMINI_ERROR',details:raw?.error?.message||'Search failed',provider:'gemini'});
+    if(!r.ok){quota.refund();return res.status(r.status).json({error:'GEMINI_ERROR',details:raw?.error?.message||'Search failed',provider:'gemini'});}
     try{
       const out=parseJsonText(extractGeminiText(raw));
       const candidates=(Array.isArray(out.candidates)?out.candidates:[]).slice(0,8).map(x=>({
@@ -150,7 +148,7 @@ export default async function handler(req,res){
       const sources=geminiSources(raw);
       const enriched=await enrichCandidateImages(candidates,sources);
       return res.status(200).json({mode:'candidates',query:name,candidates:enriched,sources});
-    }catch{return res.status(502).json({error:'MODEL_FORMAT',provider:'gemini'});}
+    }catch{quota.refund();return res.status(502).json({error:'MODEL_FORMAT',provider:'gemini'});}
   }
 
   const prompt=`أنت خبير عطور وباحث منتجات.
@@ -166,12 +164,12 @@ ${selected?'هذا هو المنتج الذي اختاره المستخدم تح
   const parts=[{text:prompt}];
   const ip=imagePartFromDataUrl(image);if(ip)parts.push(ip);
   const {r,raw}=await callGeminiRobust(parts,{search:true,maxOutputTokens:1600,temperature:.2});
-  if(!r.ok)return res.status(r.status).json({error:'GEMINI_ERROR',details:raw?.error?.message||'Request failed',provider:'gemini'});
+  if(!r.ok){quota.refund();return res.status(r.status).json({error:'GEMINI_ERROR',details:raw?.error?.message||'Request failed',provider:'gemini'});}
   try{
     const out=parseJsonText(extractGeminiText(raw));
     out.clone_notes=(out.clone_notes||[]).filter(n=>materials.includes(n.id)).map(n=>({id:n.id,pct:Number(n.pct)||0}));
     out.sources=geminiSources(raw);
     out.image_url=String(selected?.image_url||out.image_url||await findReferenceImage(out.sources)||'');
     return res.status(200).json(out);
-  }catch{return res.status(502).json({error:'MODEL_FORMAT',provider:'gemini',sources:geminiSources(raw)});}
+  }catch{quota.refund();return res.status(502).json({error:'MODEL_FORMAT',provider:'gemini',sources:geminiSources(raw)});}
 }

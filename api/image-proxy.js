@@ -1,3 +1,4 @@
+import {guardOrigin} from './_guard.js';
 function isBlockedHost(host){
   const h=String(host||'').toLowerCase();
   if(!h||h==='localhost'||h.endsWith('.local'))return true;
@@ -7,7 +8,7 @@ function isBlockedHost(host){
   return false;
 }
 export default async function handler(req,res){
-  res.setHeader('Access-Control-Allow-Origin','*');
+  if(!guardOrigin(req,res,'GET,OPTIONS')) return;
   res.setHeader('Cache-Control','public, max-age=86400, s-maxage=604800');
   if(req.method!=='GET')return res.status(405).json({error:'METHOD_NOT_ALLOWED'});
   const raw=String(req.query?.url||'');
