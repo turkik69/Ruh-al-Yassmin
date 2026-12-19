@@ -11,17 +11,21 @@
     const src=proxyImage(item?.image_url||'');
     if(!src)return '<span class="perfume-image-fallback" aria-hidden="true">🧴</span>';
     const label=esc([item?.brand,item?.product_name,item?.concentration,item?.year].filter(Boolean).join(' ')||'صورة العطر');
-    return '<span class="perfume-image-shell" role="button" tabindex="0" title="اضغط لتكبير صورة الزجاجة" aria-label="تكبير صورة '+label+'" onclick="event.stopPropagation();window.RUH_YASMIN_ENLARGE(this)" onkeydown="if(event.key===\'Enter\'){event.stopPropagation();window.RUH_YASMIN_ENLARGE(this)}"><img class="'+cls+'" src="'+esc(src)+'" alt="'+label+'" loading="lazy" onerror="this.style.display=\'none\';this.parentElement.classList.add(\'is-fallback\')"><i>🧴</i><em aria-hidden="true">⤢</em></span>';
+    return '<span class="perfume-image-shell" role="button" tabindex="0" title="اضغط لتكبير صورة الزجاجة" aria-label="تكبير صورة '+label+'" onclick="event.stopPropagation();window.RUH_YASMIN_ENLARGE(this)" onkeydown="if(event.key===\'Enter\'){event.stopPropagation();window.RUH_YASMIN_ENLARGE(this)}"><img class="'+cls+'" src="'+esc(src)+'" alt="'+label+'" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" onerror="this.style.display=\'none\';this.parentElement.classList.add(\'is-fallback\')"><i>🧴</i><em aria-hidden="true">⤢</em></span>';
   }
   window.RUH_YASMIN_ENLARGE=function(el){
     const img=el?.querySelector('img');if(!img||!img.src)return;
     const label=img.alt||'صورة العطر';
-    modalContent.innerHTML='<h3>'+esc(label)+'</h3><div class="perfume-enlarged"><img src="'+esc(img.src)+'" alt="'+esc(label)+'"></div><p class="perfume-enlarged-note">صورة زجاجة المنتج من صفحة بيع عامة، للتأكد من الإصدار قبل الاختيار.</p><button class="ghost wide-btn" onclick="modal.close()">إغلاق</button>';
+    const broken=el.classList.contains('is-fallback')||(img.complete&&img.naturalWidth===0);
+    const visual=broken
+      ? '<div class="perfume-enlarged perfume-enlarged-fallback" aria-hidden="true">🧴</div>'
+      : '<div class="perfume-enlarged"><img src="'+esc(img.src)+'" alt="'+esc(label)+'" referrerpolicy="strict-origin-when-cross-origin" onerror="this.parentElement.classList.add(\'perfume-enlarged-fallback\');this.parentElement.textContent=\'🧴\'"></div>';
+    modalContent.innerHTML='<h3>'+esc(label)+'</h3>'+visual+'<p class="perfume-enlarged-note">صورة زجاجة المنتج من صفحة بيع عامة، للتأكد من الإصدار قبل الاختيار.</p><button class="ghost wide-btn" onclick="modal.close()">إغلاق</button>';
     modal.showModal();
   };
   function savedThumb(src,alt='العطر'){
     if(!src)return '';
-    return '<span class="saved-perfume-thumb"><img src="'+esc(src)+'" alt="'+esc(alt)+'"></span>';
+    return '<span class="saved-perfume-thumb"><img src="'+esc(src)+'" alt="'+esc(alt)+'" referrerpolicy="strict-origin-when-cross-origin" onerror="this.parentElement.textContent=\'🧴\'"></span>';
   }
 
   makePerfumeThumb=async function(src,size=96){
@@ -73,7 +77,7 @@
   showCloneResult=function(data,archive=true){
     baseShowCloneResult(data,archive);
     const img=document.querySelector('.clone-result-thumb');
-    if(img&&/^https?:\/\//i.test(img.getAttribute('src')||''))img.src=proxyImage(img.getAttribute('src'));
+    if(img){img.referrerPolicy='strict-origin-when-cross-origin';img.onerror=function(){this.style.display='none'};if(/^https?:\/\//i.test(img.getAttribute('src')||''))img.src=proxyImage(img.getAttribute('src'));}
   };
 
   cloneArchiveHTML=function(){
@@ -85,7 +89,7 @@
       const sub=isResult?'تركيبة مستوحاة محفوظة':((x.candidates||[]).length+' نتيجة محفوظة');
       const date=new Date(x.createdAt).toLocaleDateString('ar-OM',{year:'numeric',month:'short',day:'numeric'});
       const imageSrc=isResult?(d.image_url||''):(firstCandidate.image_url||'');
-      const img=imageSrc?'<span class="archive-perfume-image"><img src="'+esc(proxyImage(imageSrc))+'" alt=""></span>':'';
+      const img=imageSrc?'<span class="archive-perfume-image"><img src="'+esc(proxyImage(imageSrc))+'" alt="" referrerpolicy="strict-origin-when-cross-origin" onerror="this.parentElement.textContent=\'🧴\'"></span>':'';
       return '<div class="clone-archive-item"><button class="archive-open archive-open-visual" onclick="openCloneArchive(\''+x.id+'\')">'+img+'<div><b>'+esc(title)+'</b><small>'+esc(sub)+' • '+esc(date)+'</small></div><span>فتح ←</span></button><button class="archive-delete" onclick="deleteCloneArchive(\''+x.id+'\')" aria-label="حذف">×</button></div>';
     }).join('')+'</div>';
   };
