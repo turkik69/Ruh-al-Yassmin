@@ -16,11 +16,9 @@ function muscatDay() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Muscat' }).format(new Date());
 }
 function deviceKey(req) {
+  // IP only: rotating the User-Agent must not reset the daily quota.
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
-  const ua = String(req.headers['user-agent'] || '');
-  let h = 0;
-  for (let i = 0; i < ua.length; i++) h = ((h << 5) - h + ua.charCodeAt(i)) | 0;
-  return muscatDay() + '|' + ip + '|' + h;
+  return muscatDay() + '|' + ip;
 }
 const store = globalThis.__ruhAiUsage || (globalThis.__ruhAiUsage = new Map());
 
@@ -32,6 +30,9 @@ export function guardOrigin(req, res, methods = 'POST,OPTIONS') {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   res.setHeader('Access-Control-Allow-Methods', methods);
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Frame-Options', 'DENY');
   if (ALLOWED_ORIGINS.has(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
   }

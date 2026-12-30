@@ -11,11 +11,26 @@ function parseJsonText(text){
   const first=clean.indexOf('{'),last=clean.lastIndexOf('}');
   return JSON.parse(first>=0&&last>first?clean.slice(first,last+1):clean);
 }
+const ALLOWED_IMAGE_TYPES=new Set(['image/jpeg','image/png','image/webp']);
+const MAX_IMAGE_BASE64=5600000; // ~4.2MB binary
 function imagePartFromDataUrl(image){
-  if(!image||typeof image!=='string')return null;
-  const m=image.match(/^data:([^;]+);base64,(.+)$/);
-  if(!m)return null;
+  if(!image||typeof image!=='string'||image.length>MAX_IMAGE_BASE64+64)return null;
+  const m=image.match(/^data:([^;]+);base64,([A-Za-z0-9+/=]+)$/);
+  if(!m||!ALLOWED_IMAGE_TYPES.has(m[1])||m[2].length>MAX_IMAGE_BASE64)return null;
   return {inline_data:{mime_type:m[1],data:m[2]}};
+}
+function isBlockedFetchHost(host){
+  const h=String(host||'').toLowerCase().replace(/\.$/,'');
+  if(!h||h==='localhost'||h.endsWith('.local')||h.endsWith('.internal'))return true;
+  if(/^\d{1,3}(\.\d{1,3}){3}$/.test(h)||h.includes(':')||!h.includes('.'))return true;
+  return false;
+}
+function safeFetchUrl(raw){
+  let u;try{u=new URL(raw)}catch{return null}
+  if(!['http:','https:'].includes(u.protocol)||u.username||u.password)return null;
+  if(u.port&&!['80','443'].includes(u.port))return null;
+  if(isBlockedFetchHost(u.hostname))return null;
+  return u;
 }
 function geminiSources(raw){
   const chunks=raw?.candidates?.[0]?.groundingMetadata?.groundingChunks||[];
@@ -37,8 +52,18 @@ function metaValue(html,key){
 }
 async function fetchPageMeta(url){
   try{
-    const r=await fetch(url,{headers:{'User-Agent':'Mozilla/5.0 RuhAlYassmin/2.0'},redirect:'follow'});
-    if(!r.ok)return null;
+    let current=safeFetchUrl(url); if(!current)return null;
+    let r=null;
+    for(let hop=0;hop<4;hop++){
+      r=await fetch(current.href,{headers:{'User-Agent':'Mozilla/5.0 RuhAlYassmin/2.0'},redirect:'manual',signal:AbortSignal.timeout(7000)});
+      if([301,302,303,307,308].includes(r.status)){
+        const next=safeFetchUrl(new URL(r.headers.get('location')||'',current).href);
+        if(!next)return null;
+        current=next; continue;
+      }
+      break;
+    }
+    if(!r||!r.ok)return null;
     const type=String(r.headers.get('content-type')||'');
     if(!type.includes('text/html'))return null;
     const html=(await r.text()).slice(0,700000);
@@ -48,8 +73,8 @@ async function fetchPageMeta(url){
       const j=html.match(/"image"\s*:\s*(?:\[\s*)?["'](https?:\\?\/\\?\/[^"']+)["']/i);
       if(j?.[1])image=j[1].replace(/\\\//g,'/');
     }
-    if(image){try{image=new URL(image,r.url||url).href}catch{}}
-    return {url:r.url||url,title,image};
+    if(image){try{image=new URL(image,current.href).href}catch{}}
+    return {url:current.href,title,image};
   }catch{return null}
 }
 function words(s){
@@ -243,19 +268,23 @@ export default async function handler(req,res){
   if(req.method!=='POST') return res.status(405).json({error:'METHOD_NOT_ALLOWED'});
   if(!process.env.GEMINI_API_KEY) return res.status(503).json({error:'AI_NOT_CONFIGURED',provider:'gemini'});
 
-  const quota=reserveQuota(req,res); if(!quota) return;
   const image=req.body?.image||null;
   const name=String(req.body?.name||'').slice(0,300);
-  if(!image&&!name){quota.refund();return res.status(400).json({error:'IMAGE_OR_NAME_REQUIRED'});}
+  if(!image&&!name){return res.status(400).json({error:'IMAGE_OR_NAME_REQUIRED'});}
+  if(image&&!imagePartFromDataUrl(image)){return res.status(400).json({error:'IMAGE_NOT_SUPPORTED',message:'الصورة يجب أن تكون JPG أو PNG أو WebP وبحجم معقول.'});}
+  const mode=String(req.body?.mode||'identify');
+  if(!['identify','search','clone'].includes(mode)){return res.status(400).json({error:'MODE_NOT_SUPPORTED'});}
+  let selected=req.body?.selected||null;
+  try{ if(selected&&JSON.stringify(selected).length>2000) selected=null; }catch{ selected=null; }
+
+  const quota=reserveQuota(req,res); if(!quota) return;
 
   const materials=['bergamot','lemon','lavender','rose','jasmine','cardamom','saffron','cedar','sandal','oud','amber','vanilla','musk','leather','neroli','patchouli','vetiver','blackpepper','clove','cinnamon','cypriol','guaiac','frankincense'];
-  const mode=String(req.body?.mode||'identify');
-  const selected=req.body?.selected||null;
 
   if(mode==='search'&&name&&!image){
     const prompt='أنت باحث متخصص في العطور. ابحث على الويب عن المنتجات والإصدارات المحتملة التي تطابق الاسم: "'+name+'". ميّز الإصدارات التي تتشابه أسماؤها حسب العلامة والتركيز والسنة. أعد JSON فقط بالشكل {"mode":"candidates","query":"'+name+'","candidates":[{"brand":"","product_name":"","concentration":"","year":"","disambiguation":""}]}. أعط حتى 8 نتائج حقيقية مختلفة ولا تكرر نفس المنتج.';
     const {r,raw}=await callGeminiRobust([{text:prompt}],{search:true,maxOutputTokens:1400,temperature:.15});
-    if(!r.ok){quota.refund();return res.status(r.status).json({error:'GEMINI_ERROR',details:raw?.error?.message||'Search failed',provider:'gemini'});}
+    if(!r.ok){quota.refund();return res.status(502).json({error:'GEMINI_ERROR',provider:'gemini'});}
     try{
       const out=parseJsonText(extractGeminiText(raw));
       const candidates=(Array.isArray(out.candidates)?out.candidates:[]).slice(0,8).map(x=>({
@@ -284,7 +313,7 @@ ${selected?'هذا هو المنتج الذي اختاره المستخدم تح
   const parts=[{text:prompt}];
   const ip=imagePartFromDataUrl(image);if(ip)parts.push(ip);
   const {r,raw}=await callGeminiRobust(parts,{search:true,maxOutputTokens:1600,temperature:.2});
-  if(!r.ok){quota.refund();return res.status(r.status).json({error:'GEMINI_ERROR',details:raw?.error?.message||'Request failed',provider:'gemini'});}
+  if(!r.ok){quota.refund();return res.status(502).json({error:'GEMINI_ERROR',provider:'gemini'});}
   try{
     const out=parseJsonText(extractGeminiText(raw));
     out.clone_notes=(out.clone_notes||[]).filter(n=>materials.includes(n.id)).map(n=>({id:n.id,pct:Number(n.pct)||0}));

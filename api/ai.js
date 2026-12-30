@@ -85,7 +85,8 @@ export default async function handler(req,res){
 
   const quota=reserveQuota(req,res); if(!quota) return;
   const prompt=String(req.body?.prompt||'').slice(0,5000);
-  const context=req.body?.context||{};
+  let context=req.body?.context||{};
+  try{ if(JSON.stringify(context).length>6000) context={note:'context truncated'}; }catch{ context={}; }
   if(!prompt){quota.refund();return res.status(400).json({error:'EMPTY_PROMPT'});}
   const requestProfile=inferRequestProfile(prompt);
 
@@ -100,7 +101,7 @@ export default async function handler(req,res){
     })
   });
   const raw=await r.json().catch(()=>({}));
-  if(!r.ok){quota.refund();return res.status(r.status).json({error:'GEMINI_ERROR',details:raw?.error?.message||'Request failed',provider:'gemini'});}
+  if(!r.ok){quota.refund();return res.status(502).json({error:'GEMINI_ERROR',provider:'gemini'});}
 
   try{
     const out=parseJsonText(extractGeminiText(raw));
